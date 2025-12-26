@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bonz's Pizza: Nightmare Edition</title>
+    <style>
+        :root { --green: #00ff41; --red: #ff0000; --purple: #8000ff; --blue: #00d4ff; }
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; color: white; touch-action: none; }
+        
+        /* TELAS PRINCIPAIS */
+        #menu-inicial, #vitoria, #game-over { position: fixed; width: 100%; height: 100%; z-index: 9000; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000; }
+        #vitoria, #game-over { display: none; }
+        
+        /* HUD */
+        #hud { position: fixed; top: 10px; left: 10px; z-index: 100; display: none; background: rgba(0,0,0,0.8); padding: 10px; border: 1px solid #333; }
+        .bar-ui { width: 120px; height: 10px; border: 1px solid #fff; margin: 4px 0; background: #222; }
+        #subtitles { position: fixed; bottom: 80px; width: 100%; text-align: center; font-size: 1.2rem; color: #ffff00; z-index: 1000; pointer-events: none; }
+
+        /* JUMPSCARE DO SHADOW (NÃO MATA) */
+        #shadow-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(128,0,255,0.3); z-index: 8500; display: none; pointer-events: none; animation: flash 0.1s infinite; }
+        @keyframes flash { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+
+        /* CONTROLES */
+        .ui-controls { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: space-around; z-index: 500; }
+        .btn-game { padding: 15px; background: #111; color: white; border: 2px solid #fff; font-weight: bold; cursor: pointer; }
+        
+        #tablet-interface { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #050505; z-index: 2000; display: none; border: 10px solid #222; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<div id="shadow-overlay"></div>
+<div id="subtitles"></div>
+
+<div id="menu-inicial">
+    <h1 style="color:var(--red); font-size: 3rem;">NOITE ÚNICA: INFERNO</h1>
+    <button class="btn-game" onclick="comecarJogo()">INICIAR TURNO</button>
+</div>
+
+<div id="game-over">
+    <h1 style="color:var(--red);"> Michael foi pego... </h1>
+    <button class="btn-game" onclick="location.reload()">TENTAR DE NOVO</button>
+</div>
+
+<div id="vitoria">
+    <h1 style="color:var(--green); font-size: 6rem;">6 AM</h1>
+    <button class="btn-game" onclick="location.reload()">SAIR</button>
+</div>
+
+<div id="hud">
+    BATERIA: <div class="bar-ui"><div id="p-fill" style="background:var(--green); width:100%; height:100%;"></div></div>
+    PÂNICO: <div class="bar-ui"><div id="i-fill" style="background:var(--purple); width:0%; height:100%;"></div></div>
+    <div id="relogio" style="font-weight:bold;">12:00 AM</div>
+</div>
+
+<div id="tablet-interface">
+    <h2 style="color:var(--green); text-align:center;">SISTEMA DE CÂMERAS</h2>
+    <button class="btn-game" style="display:block; margin: 20px auto;" onclick="fecharTablet()">BAIXAR TABLET</button>
+</div>
+
+<div class="ui-controls">
+    <button class="btn-game" onclick="togglePorta()">PORTA</button>
+    <button class="btn-game" onclick="toggleLuz()">LUZ</button>
+    <button class="btn-game" onclick="abrirTablet()">TABLET</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+    let scene, camera, renderer, porta, bonz, shadowBonz, spotTeto;
+    let emJogo = false, energia = 100, panico = 0, portaAberta = true;
+    let tempoNoite = 0, bonzPos = 1, shadowAtivo = false;
+
+    function falar(texto) {
+        document.getElementById('subtitles').innerText = "Michael: " + texto;
+        let msg = new SpeechSynthesisUtterance(texto);
+        msg.lang = 'pt-BR';
+        window.speechSynthesis.speak(msg);
+        setTimeout(() => document.getElementById('subtitles').innerText = "", 3000);
+    }
+
+    function comecarJogo() {
+        document.getElementById('menu-inicial').style.display = 'none';
+        init3D();
+        document.getElementById('hud').style.display = 'block';
+        emJogo = true;
+        falar("Eu sinto que eles estão mais furiosos hoje...");
+        mainLoop();
+    }
+
+    function init3D() {
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer({antialias: true});
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // SALA
+        const wallMat = new THREE.MeshStandardMaterial({color: 0x111111});
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({color: 0x050505}));
+        floor.rotation.x = -Math.PI/2; scene.add(floor);
+
+        const parede = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 0.5), wallMat);
+        parede.position.set(0, 4, -5); scene.add(parede);
+
+        porta = new THREE.Mesh(new THREE.BoxGeometry(4.2, 6, 0.3), new THREE.MeshStandardMaterial({color: 0x222222}));
+        porta.position.set(0, 3, -4.8); scene.add(porta);
+
+        // BONZ (O que mata)
+        bonz = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.5, 1.2), new THREE.MeshStandardMaterial({color: 0x660000}));
+        bonz.position.set(0, 1.25, -15); scene.add(bonz);
+
+        // SHADOW BONZ (O que sabota)
+        shadowBonz = new THREE.Mesh(new THREE.BoxGeometry(1, 2.3, 1), new THREE.MeshStandardMaterial({color: 0x000000, transparent: true, opacity: 0}));
+        shadowBonz.position.set(-2, 1.15, -2); scene.add(shadowBonz);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.05));
+        spotTeto = new THREE.SpotLight(0xffffff, 0, 15, 0.5);
+        spotTeto.position.set(0, 7, -2); scene.add(spotTeto);
+
+        camera.position.set(0, 1.6, 3.5);
+    }
+
+    function jumpscareShadow() {
+        shadowAtivo = false;
+        shadowBonz.material.opacity = 0;
+        document.getElementById('shadow-overlay').style.display = 'block';
+        falar("MINHA CABEÇA! O QUE FOI ISSO?!");
+        
+        // CONSEQUÊNCIA: Perda de energia e aumento de pânico
+        energia -= 15;
+        panico += 20;
+        
+        setTimeout(() => {
+            document.getElementById('shadow-overlay').style.display = 'none';
+        }, 2000);
+    }
+
+    function mainLoop() {
+        setInterval(() => {
+            if(!emJogo) return;
+
+            tempoNoite++;
+            document.getElementById('relogio').innerText = Math.floor(tempoNoite / 10) + ":00 AM";
+            
+            // Consumo de Energia
+            let consumo = (portaAberta ? 0.4 : 1.5) + (spotTeto.intensity > 0 ? 1 : 0);
+            energia -= consumo;
+            document.getElementById('p-fill').style.width = energia + "%";
+
+            if(energia <= 0) { emJogo = false; document.getElementById('game-over').style.display = 'flex'; }
+
+            // Mecânica do Bonz (Mata)
+            if(Math.random() > 0.7) {
+                bonzPos++;
+                if(bonzPos >= 5 && portaAberta) { emJogo = false; document.getElementById('game-over').style.display = 'flex'; }
+            }
+
+            // Mecânica do Shadow Bonz (Sabota)
+            if(!shadowAtivo && Math.random() > 0.95) {
+                shadowAtivo = true;
+                shadowBonz.material.opacity = 0.8;
+                falar("Tem algo aqui dentro comigo...");
+            }
+
+            if(shadowAtivo) {
+                // Se o Michael ficar olhando (luz acesa ou tablet aberto) por 3s, ele toma o susto
+                setTimeout(() => {
+                    if(shadowAtivo && (spotTeto.intensity > 0 || document.getElementById('tablet-interface').style.display === 'flex')) {
+                        jumpscareShadow();
+                    }
+                }, 3000);
+            }
+
+            // Vitória
+            if(tempoNoite >= 60) { emJogo = false; document.getElementById('vitoria').style.display = 'flex'; }
+        }, 1000);
+    }
+
+    function togglePorta() { 
+        portaAberta = !portaAberta; 
+        porta.position.y = portaAberta ? 3 : -2.8; 
+        if(!portaAberta) bonzPos = 1;
+    }
+    function toggleLuz() { spotTeto.intensity = spotTeto.intensity ? 0 : 8; }
+    function abrirTablet() { document.getElementById('tablet-interface').style.display = 'block'; }
+    function fecharTablet() { document.getElementById('tablet-interface').style.display = 'none'; }
+
+    function render() { requestAnimationFrame(render); renderer.render(scene, camera); }
+    render();
+</script>
+</body>
+</html>
